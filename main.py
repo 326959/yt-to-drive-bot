@@ -1,57 +1,37 @@
-import gspread
-import yt_dlp
 import os
 import json
-import time
+import gspread
 from google.oauth2 import service_account
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload
 
-# טעינת הגדרות ממשתני סביבה
-SHEET_ID = os.environ['SHEET_ID']
-FOLDER_ID = os.environ['FOLDER_ID']
-# הופכים את ה-JSON ששמרנו ב-Render בחזרה לאובייקט פייתון
+print("Starting bot...")
+
+# בדיקת משתני סביבה
+if 'GOOGLE_CREDENTIALS' not in os.environ:
+    print("Error: GOOGLE_CREDENTIALS not found!")
+    exit(1)
+
+print("Loading credentials...")
 creds_dict = json.loads(os.environ['GOOGLE_CREDENTIALS'])
+scopes = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']
+creds = service_account.Credentials.from_service_account_info(creds_dict, scopes=scopes)
 
-def process_links():
-    # 1. התחברות
-    scopes = ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']
-    creds = service_account.Credentials.from_service_account_info(creds_dict, scopes=scopes)
-    
+print("Connecting to Google Sheets...")
+try:
     client = gspread.authorize(creds)
-    sheet = client.open_by_key(SHEET_ID).sheet1
-    drive_service = build('drive', 'v3', credentials=creds)
-    
-    # 2. קריאת השורות
-    rows = sheet.get_all_values()
-    
-    for i, row in enumerate(rows):
-        if len(row) < 2: continue
-        url = row[0] # הלינק בעמודה הראשונה
-        status = row[1] if len(row) > 1 else "" # הסטטוס בעמודה השנייה
-        
-        if url.startswith("http") and status != "Done":
-            print(f"Processing: {url}")
-            
-            # 3. הורדה
-            ydl_opts = {'format': 'best', 'outtmpl': 'video.mp4'}
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                ydl.download([url])
-            
-            # 4. העלאה
-            file_metadata = {'name': 'video.mp4', 'parents': [FOLDER_ID]}
-            media = MediaFileUpload('video.mp4', mimetype='video/mp4')
-            drive_service.files().create(body=file_metadata, media_body=media).execute()
-            
-            # 5. עדכון הסטטוס
-            sheet.update_cell(i + 1, 2, "Done")
-            os.remove('video.mp4')
-            print("Successfully uploaded!")
+    sheet = client.open_by_key(os.environ['SHEET_ID']).sheet1
+    print("Successfully connected to sheet!")
+except Exception as e:
+    print(f"Error connecting to sheet: {e}")
+    exit(1)
 
-if __name__ == "__main__":
-    while True:
-        try:
-            process_links()
-        except Exception as e:
-            print(f"Error: {e}")
-        time.sleep(300) # בדיקה כל 5 דקות
+# בדיקה אם יש נתונים
+data = sheet.get_all_values()
+print(f"Found {len(data)} rows in sheet.")
+
+# לוגיקה זמנית רק כדי לראות אם זה עובד
+if len(data) > 1:
+    print(f"First link found: {data[1][0]}")
+else:
+    print("No data found in sheet.")
+
+print("Bot finished successfully.")
